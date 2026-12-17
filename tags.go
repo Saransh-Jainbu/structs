@@ -1,6 +1,9 @@
 package structs
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // tagOptions contains a slice of tag options
 type tagOptions []string
@@ -27,6 +30,20 @@ func parseTag(tag string) (string, tagOptions) {
 	// "name,opt,opt2"
 	// ",opt"
 
+	if cached, ok := tagCache.Load(tag); ok {
+		p := cached.(parsedTag)
+		return p.name, p.opts
+	}
+
 	res := strings.Split(tag, ",")
+	tagCache.Store(tag, parsedTag{name: res[0], opts: res[1:]})
 	return res[0], res[1:]
 }
+
+type parsedTag struct {
+	name string
+	opts tagOptions
+}
+
+// tagCache keeps parsed tags: a program only has a few distinct tag strings.
+var tagCache sync.Map // string -> parsedTag

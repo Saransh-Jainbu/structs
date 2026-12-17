@@ -29,9 +29,34 @@ Tag options: `omitempty`, `omitnested`, `flatten`, `string`.
 
 ## What changed from upstream
 
-- Module path, Go modules, and CI on Go 1.21 and the current release.
-- `interface{}` is now `any`; `reflect.Ptr` is now `reflect.Pointer`.
-- Lint-clean (`go vet`, golangci-lint); 100% statement coverage kept.
+Bug fixes (each has a regression test; the upstream issue is in brackets):
+
+- `Map` and `Values` no longer overflow the stack on a pointer cycle such as
+  `n.Child = n`; the repeated pointer is kept as it is ([#107]).
+- `flatten` combined with `omitempty` no longer panics when every field of the
+  flattened struct is empty, and `flatten` on a `map[string]int` no longer
+  panics ([#95]).
+- `Values` keeps `time.Time` and other structs without exported fields instead
+  of dropping them ([#114]).
+- `Values` honours a custom `TagName` for nested structs ([#28]).
+
+Speed: field lists and parsed tags are cached per type, and fields are read by
+index instead of by name. On a struct with nested values and slices:
+
+| | upstream | this module |
+|---|---|---|
+| `Map` | 4.6 µs, 39 allocs | 2.0 µs, 20 allocs |
+| `Values` | 2.9 µs, 24 allocs | 1.1 µs, 11 allocs |
+
+(`go test -bench .`, Go 1.27, one machine; run it yourself.)
+
+Housekeeping: Go modules, CI on Go 1.21 and the current release, `any` and
+`reflect.Pointer`, lint-clean, 100% statement coverage.
+
+[#107]: https://github.com/fatih/structs/issues/107
+[#95]: https://github.com/fatih/structs/issues/95
+[#114]: https://github.com/fatih/structs/issues/114
+[#28]: https://github.com/fatih/structs/issues/28
 
 Upstream commit this started from: `878a968`.
 

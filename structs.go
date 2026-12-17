@@ -3,8 +3,8 @@ package structs
 
 import (
 	"fmt"
-
 	"reflect"
+	"sync"
 )
 
 var (
@@ -20,6 +20,10 @@ type Struct struct {
 	raw     any
 	value   reflect.Value
 	TagName string
+
+	// visiting holds the addresses of the structs currently being converted,
+	// so a pointer cycle (a.Child = a) stops instead of overflowing the stack.
+	visiting map[uintptr]bool
 }
 
 // New returns a new *Struct with the struct s. It panics if the s's kind is
@@ -91,11 +95,13 @@ func (s *Struct) FillMap(out map[string]any) {
 		return
 	}
 
+	s.initVisiting()
+
 	fields := s.structFields()
 
 	for _, field := range fields {
 		name := field.Name
-		val := s.value.FieldByName(name)
+		val := s.value.FieldByIndex(field.Index)
 		isSubStruct := false
 		var finalVal any
 
@@ -139,9 +145,17 @@ func (s *Struct) FillMap(out map[string]any) {
 			continue
 		}
 
-		if isSubStruct && (tagOpts.Has("flatten")) {
-			for k := range finalVal.(map[string]any) {
-				out[k] = finalVal.(map[string]any)[k]
+		if isSubStruct && tagOpts.Has("flatten") {
+			// a struct without anything to show (no exported fields, or all
+			// omitted) flattens into nothing; it is not kept under its name
+			if sub, ok := finalVal.(map[string]any); ok {
+				for k, v := range sub {
+					out[k] = v
+				}
+			} else if !isMapKind(val) {
+				continue
+			} else {
+				out[name] = finalVal
 			}
 		} else {
 			out[name] = finalVal
@@ -172,12 +186,14 @@ func (s *Struct) FillMap(out map[string]any) {
 // Note that only exported fields of a struct can be accessed, non exported
 // fields  will be neglected.
 func (s *Struct) Values() []any {
+	s.initVisiting()
+
 	fields := s.structFields()
 
 	var t []any
 
 	for _, field := range fields {
-		val := s.value.FieldByName(field.Name)
+		val := s.value.FieldByIndex(field.Index)
 
 		_, tagOpts := parseTag(field.Tag.Get(s.TagName))
 
@@ -202,11 +218,19 @@ func (s *Struct) Values() []any {
 
 		if IsStruct(val.Interface()) && !tagOpts.Has("omitnested") {
 			// look out for embedded structs, and convert them to a
-			// []interface{} to be added to the final values slice
-			t = append(t, Values(val.Interface())...)
-		} else {
-			t = append(t, val.Interface())
+			// []interface{} to be added to the final values slice. A struct
+			// with no exported fields (time.Time) or one that points back at
+			// a struct being converted is kept as it is.
+			if n, release := s.child(val); n != nil {
+				sub := n.Values()
+				release()
+				if len(sub) > 0 {
+					t = append(t, sub...)
+					continue
+				}
+			}
 		}
+		t = append(t, val.Interface())
 	}
 
 	return t
@@ -319,7 +343,7 @@ func (s *Struct) IsZero() bool {
 	fields := s.structFields()
 
 	for _, field := range fields {
-		val := s.value.FieldByName(field.Name)
+		val := s.value.FieldByIndex(field.Index)
 
 		_, tagOpts := parseTag(field.Tag.Get(s.TagName))
 
@@ -366,7 +390,7 @@ func (s *Struct) HasZero() bool {
 	fields := s.structFields()
 
 	for _, field := range fields {
-		val := s.value.FieldByName(field.Name)
+		val := s.value.FieldByIndex(field.Index)
 
 		_, tagOpts := parseTag(field.Tag.Get(s.TagName))
 
@@ -404,6 +428,10 @@ func (s *Struct) Name() string {
 // functions.
 func (s *Struct) structFields() []reflect.StructField {
 	t := s.value.Type()
+	key := fieldsKey{t: t, tag: s.TagName}
+	if cached, ok := fieldsCache.Load(key); ok {
+		return cached.([]reflect.StructField)
+	}
 
 	var f []reflect.StructField
 
@@ -422,8 +450,18 @@ func (s *Struct) structFields() []reflect.StructField {
 		f = append(f, field)
 	}
 
+	fieldsCache.Store(key, f)
 	return f
 }
+
+// fieldsKey identifies the exported, not omitted fields of a struct type for
+// one tag name. The result is the same on every call, so it is computed once.
+type fieldsKey struct {
+	t   reflect.Type
+	tag string
+}
+
+var fieldsCache sync.Map // fieldsKey -> []reflect.StructField
 
 func strctVal(s any) reflect.Value {
 	v := reflect.ValueOf(s)
@@ -516,9 +554,14 @@ func (s *Struct) nested(val reflect.Value) any {
 
 	switch v.Kind() {
 	case reflect.Struct:
-		n := New(val.Interface())
-		n.TagName = s.TagName
+		n, release := s.child(val)
+		if n == nil {
+			// pointer cycle: keep the pointer instead of recursing forever
+			finalVal = val.Interface()
+			break
+		}
 		m := n.Map()
+		release()
 
 		// do not add the converted value if there are no exported fields, ie:
 		// time.Time
@@ -580,4 +623,53 @@ func (s *Struct) nested(val reflect.Value) any {
 	}
 
 	return finalVal
+}
+
+// initVisiting prepares the cycle guard for a top level call and records the
+// struct itself when it was given as a pointer.
+func (s *Struct) initVisiting() {
+	if s.visiting != nil {
+		return
+	}
+	s.visiting = make(map[uintptr]bool)
+	if p := pointerOf(reflect.ValueOf(s.raw)); p != 0 {
+		s.visiting[p] = true
+	}
+}
+
+// child returns a Struct for the nested value val that shares the tag name and
+// the cycle guard of s. It returns nil when val is a pointer to a struct that
+// is already being converted. The returned function must be called once the
+// child is done.
+func (s *Struct) child(val reflect.Value) (*Struct, func()) {
+	raw := val.Interface()
+	p := pointerOf(reflect.ValueOf(raw))
+	if p != 0 && s.visiting[p] {
+		return nil, nil
+	}
+	n := New(raw)
+	n.TagName = s.TagName
+	n.visiting = s.visiting
+	if p == 0 {
+		return n, func() {}
+	}
+	s.visiting[p] = true
+	return n, func() { delete(s.visiting, p) }
+}
+
+// pointerOf returns the address held by a non nil pointer value, or 0.
+func pointerOf(v reflect.Value) uintptr {
+	if v.Kind() == reflect.Pointer && !v.IsNil() {
+		return v.Pointer()
+	}
+	return 0
+}
+
+// isMapKind reports whether val holds a map, directly or behind a pointer.
+func isMapKind(val reflect.Value) bool {
+	v := reflect.ValueOf(val.Interface())
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	return v.Kind() == reflect.Map
 }
