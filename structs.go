@@ -1,4 +1,9 @@
-// Package structs contains various utilities functions to work with structs.
+// Package structs contains various utilities functions to work with structs:
+// convert a struct to a map[string]any, list field names and values, and read
+// or set fields by name.
+//
+// It is a maintained continuation of github.com/fatih/structs. To migrate,
+// change the import path to github.com/Saransh-Jainbu/structs.
 package structs
 
 import (

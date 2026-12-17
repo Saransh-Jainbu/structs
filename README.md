@@ -1,5 +1,12 @@
 # structs
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/Saransh-Jainbu/structs.svg)](https://pkg.go.dev/github.com/Saransh-Jainbu/structs)
+[![ci](https://github.com/Saransh-Jainbu/structs/actions/workflows/ci.yml/badge.svg)](https://github.com/Saransh-Jainbu/structs/actions/workflows/ci.yml)
+
+Convert a Go struct to a `map[string]any`, list its field names and values, and
+read or set fields by name. A maintained, faster fork of the archived
+`github.com/fatih/structs`.
+
 Maintained, drop-in continuation of [fatih/structs](https://github.com/fatih/structs),
 the small package that turns Go structs into `map[string]any` and gives
 field-level helpers. The original was archived in 2018; this keeps it working on
