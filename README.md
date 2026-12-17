@@ -34,6 +34,19 @@ Helpers: `Map`, `FillMap`, `Values`, `Fields`, `Names`, `IsZero`, `HasZero`,
 `Name`, `IsStruct`, and the `Struct`/`Field` types for field-level access.
 Tag options: `omitempty`, `omitnested`, `flatten`, `string`.
 
+## Migrating from fatih/structs
+
+Change the import path; nothing else needs to change.
+
+```bash
+# in your module: rewrite imports, then fetch the new dependency
+grep -rl --include='*.go' 'github.com/fatih/structs' . \
+  | xargs sed -i 's#github.com/fatih/structs#github.com/Saransh-Jainbu/structs#g'
+go get github.com/Saransh-Jainbu/structs@latest && go mod tidy
+```
+
+On macOS use `sed -i ''`. Check with `git diff` and run your tests.
+
 ## What changed from upstream
 
 Bug fixes (each has a regression test; the upstream issue is in brackets):

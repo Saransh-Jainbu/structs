@@ -348,3 +348,43 @@ func ExampleHasZero() {
 	// true
 	// false
 }
+
+func ExampleMap_flatten() {
+	type Address struct {
+		City    string `structs:"city"`
+		Country string `structs:"country,omitempty"`
+	}
+	type User struct {
+		Name    string `structs:"name"`
+		Address `structs:",flatten"`
+	}
+
+	m := Map(User{Name: "ada", Address: Address{City: "London"}})
+	fmt.Println(m["name"], m["city"], len(m))
+	// Output: ada London 2
+}
+
+func ExampleMap_cycle() {
+	type Node struct {
+		Name string
+		Next *Node
+	}
+	n := &Node{Name: "loop"}
+	n.Next = n // a pointer cycle does not recurse forever
+
+	m := Map(n)
+	fmt.Println(m["Name"], m["Next"] == n)
+	// Output: loop true
+}
+
+func ExampleValues_time() {
+	type Event struct {
+		Name string
+		At   time.Time
+	}
+
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	v := Values(Event{Name: "deploy", At: at})
+	fmt.Println(v[0], v[1])
+	// Output: deploy 2026-01-02 03:04:05 +0000 UTC
+}
