@@ -1,8 +1,8 @@
 # structs
 
 Maintained, drop-in continuation of [fatih/structs](https://github.com/fatih/structs),
-the small package that turns Go structs into `map[string]any` and back into
-useful pieces. The original was archived in 2018; this keeps it working on
+the small package that turns Go structs into `map[string]any` and gives
+field-level helpers. The original was archived in 2018; this keeps it working on
 current Go.
 
 ```bash
